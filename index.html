@@ -85,7 +85,7 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
   <div class="full"><label>Address</label><textarea id="addr" rows="2"></textarea></div>
   <div><label>Semester</label><select id="sem"></select></div>
   <div><label>Course</label><select id="course"><option>Music</option><option>Dance</option><option>Drawing</option></select></div>
-  <div><label>Dues fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
+  <div><label>Total fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
   <div><label>Paid so far (₹)</label><input type="number" min="0" id="paid" value="0"></div>
   <div class="acts"><button type="button" id="cx">Cancel</button><button class="p" type="submit" id="sv">Save</button></div>
 </form></dialog>
@@ -162,7 +162,7 @@ function render(){
     (!q||[m.name,m.father,m.mother,m.mob,m.addr].join(" ").toLowerCase().includes(q)))
     .sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   let T=0,P=0;members.forEach(m=>{T+=+m.total||0;P+=+m.paid||0});
-  $("stats").innerHTML=[["Members",members.length],["Dues fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
+  $("stats").innerHTML=[["Members",members.length],["Total fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
     .map(([k,v])=>`<div class="stat"><b>${esc(v)}</b><span>${k}</span></div>`).join("");
   $("empty").hidden=list.length>0;
   $("rows").innerHTML=list.map(m=>{
@@ -244,7 +244,7 @@ $("pdf").onclick=()=>{
   });
   const y=doc.lastAutoTable.finalY+8;
   doc.setFontSize(10);
-  doc.text("Dues fee: "+rs(T)+"    Collected: "+rs(P)+"    Pending: "+rs(Math.max(T-P,0)),14,y);
+  doc.text("Total fee: "+rs(T)+"    Collected: "+rs(P)+"    Pending: "+rs(Math.max(T-P,0)),14,y);
   doc.save("members.pdf");
 };
 
