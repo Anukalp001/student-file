@@ -49,10 +49,18 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div id="login" hidden style="max-width:360px;margin:12vh auto;padding:0 16px">
+  <h1>Member Registry</h1><div class="sub" style="margin-bottom:14px">Sign in to continue</div>
+  <form id="lf" style="display:grid;grid-template-columns:1fr;padding:0">
+    <div><label>Email</label><input type="email" id="le" required></div>
+    <div><label>Password</label><input type="password" id="lp" required></div>
+    <button class="p" type="submit">Sign in</button><div class="note" id="lmsg"></div>
+  </form>
+</div>
+<div class="wrap" id="app" hidden>
   <div class="top">
     <div><h1>Member Registry</h1><div class="sub" id="sync">Loading…</div></div>
-    <div style="display:flex;gap:8px"><button id="csv">Export CSV</button><button class="p" id="add">+ Add member</button></div>
+    <div style="display:flex;gap:8px"><button id="out">Sign out</button><button id="csv">Export CSV</button><button class="p" id="add">+ Add member</button></div>
   </div>
   <div class="stats" id="stats"></div>
   <div class="bar">
@@ -77,7 +85,7 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
   <div class="full"><label>Address</label><textarea id="addr" rows="2"></textarea></div>
   <div><label>Semester</label><select id="sem"></select></div>
   <div><label>Course</label><select id="course"><option>Music</option><option>Dance</option><option>Drawing</option></select></div>
-  <div><label>Dues fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
+  <div><label>Total fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
   <div><label>Paid so far (₹)</label><input type="number" min="0" id="paid" value="0"></div>
   <div class="acts"><button type="button" id="cx">Cancel</button><button class="p" type="submit" id="sv">Save</button></div>
 </form></dialog>
@@ -94,7 +102,12 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
   <div class="acts"><button type="button" id="dcx">Cancel</button><button class="p d" type="button" id="dok">Delete</button></div>
 </form></dialog>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
+// ====== PASTE YOUR SUPABASE DETAILS HERE ======
+const SUPABASE_URL="https://YOUR-PROJECT-ID.supabase.co";
+const SUPABASE_KEY="YOUR-ANON-PUBLIC-KEY";
+// ===============================================
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const inr=n=>"₹"+Number(n||0).toLocaleString("en-IN");
@@ -104,34 +117,40 @@ const LS="member-registry-v1";
 // semester options
 for(const s of [$("sem"),$("fs")])for(let i=1;i<=8;i++){const o=document.createElement("option");o.value=i;o.textContent=s.id==="sem"?"Semester "+i:"Sem "+i;s.appendChild(o)}
 
-// ---- storage: shared db if available, else this browser only ----
-function lsLoad(){try{members=JSON.parse(localStorage.getItem(LS)||"[]")}catch(e){members=[]}}
-function lsSave(){try{localStorage.setItem(LS,JSON.stringify(members))}catch(e){alert_("Could not save in this browser.")}}
+// ---- storage: Supabase ----
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 function alert_(m){$("sync").textContent=m}
-async function init(){
-  let db=null;
-  try{
-    if(window.claude&&claude.use){db=await Promise.race([claude.use("db"),new Promise(r=>setTimeout(()=>r(null),10000))])}
-  }catch(e){db=null}
-  if(db){
-    mode="db";col=db.collection("members");
-    $("sync").textContent="Saved online · shared with everyone who has access";
-    col.onSnapshot(s=>{members=s.docs.map(d=>({...d.data(),id:d.id}));render()},e=>{alert_("Could not load data: "+(e&&e.message||"error"))});
-  }else{
-    mode="local";lsLoad();
-    $("sync").textContent="Saved in this browser on this device";
-    render();
-  }
+async function load(){
+  const {data,error}=await sb.from("members").select("*").order("name");
+  if(error){alert_("Could not load: "+error.message);return}
+  members=data||[];$("sync").textContent="Saved online in Supabase · "+members.length+" members";render();
 }
 async function saveMember(m){
-  const id=m.id;const data={...m};delete data.id;
-  if(mode==="db"){try{await col.doc(id).set(data)}catch(e){alert_("Save failed: "+(e&&e.message||"error"))}}
-  else{const i=members.findIndex(x=>x.id===id);if(i>=0)members[i]=m;else members.push(m);lsSave();render()}
+  const {error}=await sb.from("members").upsert(m);
+  if(error){alert_("Save failed: "+error.message);return}
+  await load();
 }
 async function removeMember(id){
-  if(mode==="db"){try{await col.doc(id).delete()}catch(e){alert_("Delete failed")}}
-  else{members=members.filter(x=>x.id!==id);lsSave();render()}
+  const {error}=await sb.from("members").delete().eq("id",id);
+  if(error){alert_("Delete failed: "+error.message);return}
+  await load();
 }
+async function showApp(session){
+  $("login").hidden=!!session;$("app").hidden=!session;
+  if(session)await load();
+}
+async function init(){
+  if(SUPABASE_URL.includes("YOUR-PROJECT")){$("lmsg").textContent="Add your Supabase URL and key at the top of the script first.";$("login").hidden=false;$("app").hidden=true;return}
+  const {data}=await sb.auth.getSession();
+  await showApp(data.session);
+  sb.auth.onAuthStateChange((_e,sess)=>{showApp(sess)});
+}
+$("lf").addEventListener("submit",async e=>{
+  e.preventDefault();$("lmsg").textContent="Signing in…";
+  const {error}=await sb.auth.signInWithPassword({email:$("le").value.trim(),password:$("lp").value});
+  $("lmsg").textContent=error?error.message:"";
+});
+$("out").onclick=()=>sb.auth.signOut();
 
 // ---- rendering ----
 const status=m=>{const t=+m.total||0,p=+m.paid||0;return t>0&&p>=t?"Paid":p>0?"Partial":"Pending"};
@@ -141,7 +160,7 @@ function render(){
     (!q||[m.name,m.father,m.mother,m.mob,m.addr].join(" ").toLowerCase().includes(q)))
     .sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   let T=0,P=0;members.forEach(m=>{T+=+m.total||0;P+=+m.paid||0});
-  $("stats").innerHTML=[["Members",members.length],["Dues fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
+  $("stats").innerHTML=[["Members",members.length],["Total fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
     .map(([k,v])=>`<div class="stat"><b>${esc(v)}</b><span>${k}</span></div>`).join("");
   $("empty").hidden=list.length>0;
   $("rows").innerHTML=list.map(m=>{
@@ -197,7 +216,7 @@ $("dok").onclick=async()=>{$("dd").close();await removeMember(delId)};
 
 // ---- CSV export ----
 $("csv").onclick=async()=>{
-  const h=["Name","Father","Mother","DOB","Address","Mobile","Semester","Course","Dues fee","Paid","Pending","Status"];
+  const h=["Name","Father","Mother","DOB","Address","Mobile","Semester","Course","Total fee","Paid","Pending","Status"];
   const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
   const rows=members.map(m=>[m.name,m.father,m.mother,m.dob,m.addr,m.mob,m.sem,m.course,m.total,m.paid,Math.max((m.total||0)-(m.paid||0),0),status(m)].map(q).join(","));
   const text=[h.map(q).join(","),...rows].join("\n");
