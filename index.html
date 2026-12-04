@@ -60,7 +60,7 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 <div class="wrap" id="app" hidden>
   <div class="top">
     <div><h1>Member Registry</h1><div class="sub" id="sync">Loading…</div></div>
-    <div style="display:flex;gap:8px"><button id="out">Sign out</button><button id="csv">Export CSV</button><button class="p" id="add">+ Add member</button></div>
+    <div style="display:flex;gap:8px"><button id="out">Sign out</button><button id="pdf">Export PDF</button><button class="p" id="add">+ Add member</button></div>
   </div>
   <div class="stats" id="stats"></div>
   <div class="bar">
@@ -102,6 +102,8 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
   <div class="acts"><button type="button" id="dcx">Cancel</button><button class="p d" type="button" id="dok">Delete</button></div>
 </form></dialog>
 
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
 // ====== PASTE YOUR SUPABASE DETAILS HERE ======
@@ -214,15 +216,38 @@ $("fp").addEventListener("submit",async()=>{
 $("dcx").onclick=()=>$("dd").close();
 $("dok").onclick=async()=>{$("dd").close();await removeMember(delId)};
 
-// ---- CSV export ----
-$("csv").onclick=async()=>{
-  const h=["Name","Father","Mother","DOB","Address","Mobile","Semester","Course","Dues fee","Paid","Pending","Status"];
-  const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-  const rows=members.map(m=>[m.name,m.father,m.mother,m.dob,m.addr,m.mob,m.sem,m.course,m.total,m.paid,Math.max((m.total||0)-(m.paid||0),0),status(m)].map(q).join(","));
-  const text=[h.map(q).join(","),...rows].join("\n");
-  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/csv"}));
-  a.download="members.csv";document.body.appendChild(a);a.click();a.remove();
+// ---- PDF export (respects the current search/filters) ----
+$("pdf").onclick=()=>{
+  if(!window.jspdf){alert_("PDF library did not load. Check your internet and reload.");return}
+  const q=$("q").value.toLowerCase(),fc=$("fc").value,fs=$("fs").value,ff=$("ff").value;
+  const list=members.filter(m=>(!fc||m.course===fc)&&(!fs||String(m.sem)===fs)&&(!ff||status(m)===ff)&&
+    (!q||[m.name,m.father,m.mother,m.mob,m.addr].join(" ").toLowerCase().includes(q)))
+    .sort((a,b)=>(a.name||"").localeCompare(b.name||""));
+  const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
+  const rs=n=>"Rs. "+Number(n||0).toLocaleString("en-IN");
+  let T=0,P=0;list.forEach(m=>{T+=+m.total||0;P+=+m.paid||0});
+  doc.setFontSize(16);doc.text("Member Registry",14,14);
+  doc.setFontSize(9);doc.text("Generated "+new Date().toLocaleDateString("en-IN")+"  |  "+list.length+" members",14,19);
+  doc.autoTable({
+    startY:23,
+    head:[["Photo","Name","Father","Mother","DOB","Mobile","Address","Sem","Course","Total","Paid","Pending","Status"]],
+    body:list.map(m=>["",m.name||"",m.father||"",m.mother||"",m.dob||"",m.mob||"",m.addr||"",m.sem||"",m.course||"",
+      rs(m.total),rs(m.paid),rs(Math.max((m.total||0)-(m.paid||0),0)),status(m)]),
+    styles:{fontSize:8,cellPadding:1.5,valign:"middle",minCellHeight:12},
+    headStyles:{fillColor:[47,93,80]},
+    columnStyles:{0:{cellWidth:13},6:{cellWidth:42}},
+    didDrawCell:d=>{
+      if(d.section==="body"&&d.column.index===0){
+        const m=list[d.row.index];
+        if(m&&m.photo&&String(m.photo).startsWith("data:image/jpeg")){try{doc.addImage(m.photo,"JPEG",d.cell.x+1.5,d.cell.y+1,10,10)}catch(e){}}
+      }}
+  });
+  const y=doc.lastAutoTable.finalY+8;
+  doc.setFontSize(10);
+  doc.text("Dues fee: "+rs(T)+"    Collected: "+rs(P)+"    Pending: "+rs(Math.max(T-P,0)),14,y);
+  doc.save("members.pdf");
 };
+
 init();
 </script>
 </body>
