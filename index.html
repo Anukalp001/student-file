@@ -45,6 +45,7 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
 .ph{display:flex;gap:12px;align-items:center}
 .ph .av{width:56px;height:56px;flex:none;overflow:hidden}
 .note{font-size:12px;color:var(--mut)}
+.pr{display:flex;gap:8px;align-items:center;margin-bottom:6px}.pr input{flex:1;min-width:0}
 @media(max-width:520px){form{grid-template-columns:1fr}}
 </style>
 </head>
@@ -85,16 +86,22 @@ label{font-size:12px;color:var(--mut);display:block;margin-bottom:3px}
   <div class="full"><label>Address</label><textarea id="addr" rows="2"></textarea></div>
   <div><label>Semester</label><select id="sem"></select></div>
   <div><label>Course</label><select id="course"><option>Music</option><option>Dance</option><option>Drawing</option></select></div>
-  <div><label>Total fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
-  <div><label>Paid so far (₹)</label><input type="number" min="0" id="paid" value="0"></div>
+  <div><label>Dues fee (₹)</label><input type="number" min="0" id="total" value="0"></div>
+  <div id="fp1"><label>First payment (₹)</label><input type="number" min="0" id="paid" value="0"></div>
+  <div id="fp2"><label>Payment date</label><input type="date" id="pdate"></div>
   <div class="acts"><button type="button" id="cx">Cancel</button><button class="p" type="submit" id="sv">Save</button></div>
 </form></dialog>
 
 <dialog id="dp"><form id="fp" method="dialog" onsubmit="return false">
-  <h2 id="pt">Add payment</h2>
+  <h2 id="pt">Payments</h2>
   <div class="full note" id="pi"></div>
-  <div class="full"><label>Amount received (₹)</label><input type="number" min="1" id="amt" required></div>
-  <div class="acts"><button type="button" id="pcx">Cancel</button><button class="p" type="submit">Record payment</button></div>
+  <div class="full" id="plist"></div>
+  <div class="full" style="display:flex;gap:8px;align-items:flex-end">
+    <div style="flex:1"><label>New payment date</label><input type="date" id="ndate"></div>
+    <div style="flex:1"><label>Amount (₹)</label><input type="number" min="1" id="namt"></div>
+    <button type="button" class="p" id="nadd">Add</button>
+  </div>
+  <div class="acts"><button type="button" id="pcx">Cancel</button><button class="p" type="submit">Save changes</button></div>
 </form></dialog>
 
 <dialog id="dd"><form method="dialog" onsubmit="return false">
@@ -154,6 +161,16 @@ $("lf").addEventListener("submit",async e=>{
 });
 $("out").onclick=()=>sb.auth.signOut();
 
+// ---- payment helpers ----
+const today=()=>new Date().toISOString().slice(0,10);
+const fd=d=>{if(!d)return"";const x=new Date(d+"T00:00:00");return isNaN(x)?d:x.toLocaleDateString("en-GB",{day:"2-digit",month:"short",year:"numeric"})};
+const pid=()=>"p"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const sumP=a=>a.reduce((t,p)=>t+(+p.amount||0),0);
+function paysOf(m){
+  if(Array.isArray(m.payments)&&m.payments.length)return m.payments;
+  return (+m.paid>0)?[{id:"p0",date:(m.created_at||"").slice(0,10),amount:+m.paid}]:[];
+}
+
 // ---- rendering ----
 const status=m=>{const t=+m.total||0,p=+m.paid||0;return t>0&&p>=t?"Paid":p>0?"Partial":"Pending"};
 function render(){
@@ -162,25 +179,27 @@ function render(){
     (!q||[m.name,m.father,m.mother,m.mob,m.addr].join(" ").toLowerCase().includes(q)))
     .sort((a,b)=>(a.name||"").localeCompare(b.name||""));
   let T=0,P=0;members.forEach(m=>{T+=+m.total||0;P+=+m.paid||0});
-  $("stats").innerHTML=[["Members",members.length],["Total fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
+  $("stats").innerHTML=[["Members",members.length],["Dues fee",inr(T)],["Collected",inr(P)],["Pending",inr(Math.max(T-P,0))]]
     .map(([k,v])=>`<div class="stat"><b>${esc(v)}</b><span>${k}</span></div>`).join("");
   $("empty").hidden=list.length>0;
   $("rows").innerHTML=list.map(m=>{
     const pend=Math.max((+m.total||0)-(+m.paid||0),0),st=status(m);
+    const last=paysOf(m).map(p=>p.date).filter(Boolean).sort().pop();
     const img=m.photo&&String(m.photo).startsWith("data:image/")?`<img class="av" src="${m.photo}" alt="">`:`<div class="av">${esc((m.name||"?")[0].toUpperCase())}</div>`;
     return `<tr><td>${img}</td><td><b>${esc(m.name)}</b></td><td>${esc(m.father)}</td><td>${esc(m.mother)}</td>
     <td>${esc(m.dob)}</td><td style="max-width:200px">${esc(m.addr)}</td><td>${esc(m.mob)}</td><td>${esc(m.sem)}</td><td>${esc(m.course)}</td>
-    <td><span class="badge ${st}">${st}</span><div class="note">Paid ${inr(m.paid)} of ${inr(m.total)}<br>Pending ${inr(pend)}</div></td>
-    <td style="white-space:nowrap"><button class="s" data-a="pay" data-id="${esc(m.id)}">+ Pay</button> <button class="s" data-a="edit" data-id="${esc(m.id)}">Edit</button> <button class="s d" data-a="del" data-id="${esc(m.id)}">Delete</button></td></tr>`}).join("");
+    <td><span class="badge ${st}">${st}</span><div class="note">Paid ${inr(m.paid)} of ${inr(m.total)}<br>Pending ${inr(pend)}${last?"<br>Last paid "+fd(last):""}</div></td>
+    <td style="white-space:nowrap"><button class="s" data-a="pay" data-id="${esc(m.id)}">Payments</button> <button class="s" data-a="edit" data-id="${esc(m.id)}">Edit</button> <button class="s d" data-a="del" data-id="${esc(m.id)}">Delete</button></td></tr>`}).join("");
 }
 ["q","fc","fs","ff"].forEach(i=>$(i).addEventListener("input",render));
 
 // ---- member form ----
-const F=["name","father","mother","dob","mob","addr","sem","course","total","paid"];
+const F=["name","father","mother","dob","mob","addr","sem","course","total"];
 function openForm(m){
   editId=m?m.id:null;photoData=m?m.photo||"":"";
   $("ft").textContent=m?"Edit member":"Add member";
-  F.forEach(k=>$(k).value=m?(m[k]??""):(k==="sem"?1:k==="course"?"Music":k==="total"||k==="paid"?0:""));
+  F.forEach(k=>$(k).value=m?(m[k]??""):(k==="sem"?1:k==="course"?"Music":k==="total"?0:""));
+  $("paid").value=0;$("pdate").value=today();$("fp1").hidden=$("fp2").hidden=!!m;
   setPv();$("photo").value="";$("dm").showModal();
 }
 function setPv(){const p=$("pv");p.textContent="";if(photoData.startsWith("data:image/")){const i=new Image();i.src=photoData;i.style.cssText="width:100%;height:100%;object-fit:cover";p.appendChild(i)}else p.textContent="?"}
@@ -194,9 +213,12 @@ $("add").onclick=()=>openForm(null);
 $("cx").onclick=()=>$("dm").close();
 $("f").addEventListener("submit",async()=>{
   if(!$("name").value.trim()){$("name").focus();return}
-  const m={id:editId||("m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),photo:photoData};
+  const old=editId?members.find(x=>x.id===editId):null;
+  const m={...(old||{}),id:editId||("m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),photo:photoData};
   F.forEach(k=>m[k]=$(k).value.trim());
-  m.sem=+m.sem;m.total=+m.total||0;m.paid=+m.paid||0;
+  m.sem=+m.sem;m.total=+m.total||0;
+  if(old){m.payments=paysOf(old);m.paid=sumP(m.payments)}
+  else{const a=+$("paid").value||0;m.payments=a>0?[{id:pid(),date:$("pdate").value||today(),amount:a}]:[];m.paid=a}
   $("dm").close();await saveMember(m);
 });
 
@@ -204,14 +226,42 @@ $("f").addEventListener("submit",async()=>{
 $("rows").addEventListener("click",e=>{
   const b=e.target.closest("button");if(!b)return;const m=members.find(x=>x.id===b.dataset.id);if(!m)return;
   if(b.dataset.a==="edit")openForm(m);
-  if(b.dataset.a==="pay"){payId=m.id;$("pt").textContent="Add payment · "+m.name;
-    $("pi").textContent=`Paid ${inr(m.paid)} of ${inr(m.total)} · pending ${inr(Math.max(m.total-m.paid,0))}`;$("amt").value="";$("dp").showModal()}
+  if(b.dataset.a==="pay")openPay(m);
   if(b.dataset.a==="del"){delId=m.id;$("dn").textContent=m.name+" will be removed permanently.";$("dd").showModal()}
 });
+let pays=[];
+function sumLine(){
+  const m=members.find(x=>x.id===payId);if(!m)return;const t=+m.total||0,p=sumP(pays);
+  $("pi").textContent=`Dues fee ${inr(t)} · paid ${inr(p)} · pending ${inr(Math.max(t-p,0))}`;
+}
+function drawPays(){
+  sumLine();
+  $("plist").innerHTML=pays.length?pays.map((p,i)=>`<div class="pr"><input type="date" data-i="${i}" data-k="date" value="${esc(p.date)}"><input type="number" min="0" data-i="${i}" data-k="amount" value="${esc(p.amount)}"><button type="button" class="s d" data-del="${i}" title="Remove">✕</button></div>`).join(""):'<div class="note">No payments recorded yet.</div>';
+}
+function openPay(m){
+  payId=m.id;pays=paysOf(m).map(p=>({...p}));
+  $("pt").textContent="Payments · "+m.name;$("ndate").value=today();$("namt").value="";
+  drawPays();$("dp").showModal();
+}
+$("plist").addEventListener("input",e=>{
+  const i=e.target.dataset.i;if(i==null)return;
+  pays[i][e.target.dataset.k]=e.target.dataset.k==="amount"?(+e.target.value||0):e.target.value;sumLine();
+});
+$("plist").addEventListener("click",e=>{
+  const b=e.target.closest("[data-del]");if(!b)return;pays.splice(+b.dataset.del,1);drawPays();
+});
+function addPay(){
+  const a=+$("namt").value;if(!(a>0))return false;
+  pays.push({id:pid(),date:$("ndate").value||today(),amount:a});$("namt").value="";drawPays();return true;
+}
+$("nadd").onclick=addPay;
 $("pcx").onclick=()=>$("dp").close();
 $("fp").addEventListener("submit",async()=>{
-  const a=+$("amt").value;if(!(a>0))return;const m=members.find(x=>x.id===payId);if(!m)return;
-  $("dp").close();await saveMember({...m,paid:(+m.paid||0)+a});
+  const m=members.find(x=>x.id===payId);if(!m)return;
+  addPay();
+  const list=pays.filter(p=>+p.amount>0).map(p=>({id:p.id||pid(),date:p.date||today(),amount:+p.amount}))
+    .sort((x,y)=>x.date.localeCompare(y.date));
+  $("dp").close();await saveMember({...m,payments:list,paid:sumP(list)});
 });
 $("dcx").onclick=()=>$("dd").close();
 $("dok").onclick=async()=>{$("dd").close();await removeMember(delId)};
@@ -230,12 +280,12 @@ $("pdf").onclick=()=>{
   doc.setFontSize(9);doc.text("Generated "+new Date().toLocaleDateString("en-IN")+"  |  "+list.length+" members",14,19);
   doc.autoTable({
     startY:23,
-    head:[["Photo","Name","Father","Mother","DOB","Mobile","Address","Sem","Course","Total","Paid","Pending","Status"]],
+    head:[["Photo","Name","Father","Mother","DOB","Mobile","Address","Sem","Course","Dues","Paid","Pending","Payments","Status"]],
     body:list.map(m=>["",m.name||"",m.father||"",m.mother||"",m.dob||"",m.mob||"",m.addr||"",m.sem||"",m.course||"",
-      rs(m.total),rs(m.paid),rs(Math.max((m.total||0)-(m.paid||0),0)),status(m)]),
-    styles:{fontSize:8,cellPadding:1.5,valign:"middle",minCellHeight:12},
+      rs(m.total),rs(m.paid),rs(Math.max((m.total||0)-(m.paid||0),0)),paysOf(m).map(p=>fd(p.date)+": "+rs(p.amount)).join("\n"),status(m)]),
+    styles:{fontSize:7,cellPadding:1.5,valign:"middle",minCellHeight:12},
     headStyles:{fillColor:[47,93,80]},
-    columnStyles:{0:{cellWidth:13},6:{cellWidth:42}},
+    columnStyles:{0:{cellWidth:13},6:{cellWidth:32},12:{cellWidth:36}},
     didDrawCell:d=>{
       if(d.section==="body"&&d.column.index===0){
         const m=list[d.row.index];
@@ -244,7 +294,7 @@ $("pdf").onclick=()=>{
   });
   const y=doc.lastAutoTable.finalY+8;
   doc.setFontSize(10);
-  doc.text("Total fee: "+rs(T)+"    Collected: "+rs(P)+"    Pending: "+rs(Math.max(T-P,0)),14,y);
+  doc.text("Dues fee: "+rs(T)+"    Collected: "+rs(P)+"    Pending: "+rs(Math.max(T-P,0)),14,y);
   doc.save("members.pdf");
 };
 
